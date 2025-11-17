@@ -12,17 +12,21 @@ echo "Disabling auto upgrade for Docker packages..."
 sudo apt-mark hold docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 
 echo "=== Step 2: Adding Docker repository (if missing) ==="
-if [ ! -f /etc/apt/keyrings/docker.gpg ]; then
+if [ ! -f /etc/apt/keyrings/docker.asc ]; then
     sudo install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+    sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+    sudo chmod a+r /etc/apt/keyrings/docker.asc
 fi
 
-if [ ! -f /etc/apt/sources.list.d/docker.list ]; then
-    echo \
-      "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
-      https://download.docker.com/linux/ubuntu \
-      $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | \
-      sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+if [ ! -f /etc/apt/sources.list.d/docker.sources ]; then
+    sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
 fi
 
 sudo apt update -y
@@ -69,14 +73,14 @@ sudo tar czf "$BACKUP_DIR/docker_volumes.tar.gz" -C /var/lib/docker/volumes . ||
 # === Removal Phase ===
 echo "=== Step 7: Removing Docker completely ==="
 sudo systemctl stop docker || true
-sudo apt purge -y "${DOCKER_PACKAGES[@]}" || true
-sudo apt autoremove -y
+sudo apt purge -y --allow-change-held-packages "${DOCKER_PACKAGES[@]}" || true
+sudo apt autoremove -y --allow-change-held-packages
 sudo rm -rf /var/lib/docker /etc/docker /var/lib/containerd
 sudo rm -rf ~/.docker /usr/local/bin/docker-compose /var/run/docker.sock
 
 # === Installation Phase ===
 echo "=== Step 8: Installing Docker version ${SELECTED_VERSION} ==="
-sudo apt install -y \
+sudo apt install -y --allow-downgrades --allow-change-held-packages \
   docker-ce=${SELECTED_VERSION} \
   docker-ce-cli=${SELECTED_VERSION} \
   containerd.io docker-buildx-plugin docker-compose-plugin
